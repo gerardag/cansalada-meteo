@@ -1,15 +1,13 @@
 
 require('dotenv').config();
 const axios = require("axios");
-const { createClient } = require("@supabase/supabase-js");
 
 const GW2000_IP = "192.168.1.57";
 const INTERVAL = 60_000;
 
-const supabase = createClient(
-	process.env.SUPABASE_URL,
-	process.env.SUPABASE_ANON_KEY,
-);
+// API del VPS (meteo-api.cnsld.cc) i la clau per enviar-hi lectures
+const METEO_API_URL = process.env.METEO_API_URL || "https://meteo-api.cnsld.cc/api/lectures";
+const METEO_API_TOKEN = process.env.METEO_API_TOKEN;
 
 const ID_MAP = {
 	"0x02": "temperature",
@@ -69,6 +67,7 @@ async function poll() {
 	try {
 		const { data: res } = await axios.get(
 			`http://${GW2000_IP}/get_livedata_info`,
+			{ timeout: 10_000 },
 		);
 
 		// Procesar common_list
@@ -80,13 +79,10 @@ async function poll() {
 		// Combinar ambos objetos
 		const completeData = { ...weatherData, ...rainData };
 
-		const { data, error } = await supabase
-			.from("weather")
-			.insert([completeData])
-			.select();
-
-		if (error) console.error("Supabase write error", error);
-		else console.log("Inserted", data);
+		await axios.post(METEO_API_URL, completeData, {
+			headers: { Authorization: `Bearer ${METEO_API_TOKEN}` },
+			timeout: 15_000,
+		});
 	} catch (err) {
 		console.error("Poll error", err.message);
 	}

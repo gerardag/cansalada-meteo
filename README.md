@@ -8,18 +8,16 @@ Sistema de monitorització meteorològica amb estació GW2000, backend Node.js i
 Estació GW2000 (local)
     ↓
 Collector.js (Raspberry Pi)
-    ↓
-BBDD (Supabase)
-    ↓
-server.js (Nubulus)
+    ↓ POST /api/lectures (HTTPS, amb clau)
+server.js (VPS de Nubulus, darrere del WAF) + SQLite (/var/lib/meteo-api/meteo.db, 48 hores)
     ↓
 Frontend  (Vercel)
 ```
 
 ## 🗂️ Estructura del projecte
 
-- **collector.js**: Recull dades de l'estació meteorològica local i les desa a Supabase
-- **server.js**: API REST que exposa les dades desade
+- **collector.js**: Recull dades de l'estació meteorològica local cada minut i les envia a l'API (`POST /api/lectures`)
+- **server.js**: API REST. Rep les lectures del collector, les guarda en SQLite (només 48 hores) i les publica
 
 ## 🚀 Desplegament
 
@@ -60,7 +58,7 @@ npm install
 
 # 7. Configurar variables d'entorn
 nano .env
-# Afegir SUPABASE_URL i SUPABASE_ANON_KEY
+# Afegir METEO_API_TOKEN (la mateixa clau que INGEST_TOKEN del servidor)
 
 # 8. Instal·lar PM2 globalment
 sudo npm install -g pm2
@@ -127,9 +125,11 @@ nano .env
 
 Contingut del fitxer `.env`:
 ```env
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
+INGEST_TOKEN=          # clau llarga i aleatòria (openssl rand -hex 32); la mateixa que METEO_API_TOKEN del collector
+# DB_PATH=/var/lib/meteo-api/meteo.db   (per defecte)
 ```
+
+La carpeta de la base de dades ha de ser de l'usuari del servei: `sudo install -d -o debian -g debian -m 750 /var/lib/meteo-api`.
 
 Crear el servei `/etc/systemd/system/meteo-api.service`:
 ```ini
@@ -334,16 +334,26 @@ sudo logrotate -f /etc/logrotate.d/nginx
 
 ## 🔐 Variables d'entorn
 
-Crea un fitxer `.env` a l'arrel del projecte:
+Servidor (`.env` al VPS):
 
 ```env
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
+INGEST_TOKEN=
 ```
 
-## 📊 Base de dades (Supabase)
+Collector (`.env` a la Raspberry Pi):
 
-La taula `weather` desa totes les dades meteorològiques:
+```env
+METEO_API_TOKEN=       # igual que INGEST_TOKEN
+# METEO_API_URL=https://meteo-api.cnsld.cc/api/lectures   (per defecte)
+```
+
+Mentre `SUPABASE_URL` i `SUPABASE_ANON_KEY` siguin al `.env` del servidor, l'API copia cada minut a SQLite les lectures noves de Supabase. Només serveix per al canvi: quan el collector ja envia a l'API, es treuen.
+
+## 📊 Base de dades (SQLite)
+
+Al VPS, `/var/lib/meteo-api/meteo.db`, taula `lectures`: `id`, `created_at` (UTC, ISO) i `dades` (JSON amb els camps). Només hi ha les últimes 48 hores; l'historial llarg és a Home Assistant i InfluxDB, a casa.
+
+Camps:
 
 - `temperature`: Temperatura (°C)
 - `humidity`: Humitat relativa (%)
@@ -354,33 +364,22 @@ La taula `weather` desa totes les dades meteorològiques:
 - `wind_direction`: Direcció del vent (°)
 - `solar_radiation`: Radiació solar (W/m²)
 - `uv_index`: Índex UV
+- `vdo`: Dèficit de pressió de vapor (kPa)
 - `rain_event`: Pluja per esdeveniment (mm)
 - `rain_rate`: Intensitat de pluja (mm/h)
 - `rain_daily`: Pluja diària (mm)
 - `rain_weekly`: Pluja setmanal (mm)
 - `rain_monthly`: Pluja mensual (mm)
 - `rain_total`: Pluja total (mm)
-- `created_at`: Timestamp (auto)
 
 ## 🔄 Flux de dades
 
 1. **Collector** consulta l'estació GW2000 cada 60 segons
-2. **Collector** processa i desa les dades a Supabase
+2. **Collector** les envia a l'API, que les desa a SQLite
 3. **Server** exposa les dades mitjançant una API REST
 4. **Frontend** consumeix l'API i mostra les dades a l'usuari
 
-#### Recuperar l'esquema de la BBDD
-
-1. Ves al **Dashboard de Supabase**
-2. **Table Editor** → Selecciona la taula `weather`
-3. Fes clic a **⋮** (tres punts) → **Copy SQL**
-4. Això et donarà el `CREATE TABLE` statement
-
-### Esquema actual (referència)
-
-El fitxer [schema.sql](schema.sql) del projecte conté l'esquema de la taula `weather`.
-
-## �🐛 Troubleshooting
+## 🐛 Troubleshooting
 
 ### El collector no pot connectar amb l'estació
 
