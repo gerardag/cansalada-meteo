@@ -131,15 +131,19 @@ if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY) {
 			insereix.run(id, new Date(created_at).toISOString(), JSON.stringify(dades));
 		}
 	});
+	// Supabase torna com a màxim 1000 files per consulta: es repeteix fins que no en queden.
 	async function sincronitza() {
 		try {
-			const r = ultima.get();
-			const des = r ? r.created_at : new Date(Date.now() - RETENCIO_HORES * 60 * 60 * 1000).toISOString();
-			const { data, error } = await supabase
-				.from("weather").select("*").gt("created_at", des)
-				.order("created_at", { ascending: true }).limit(5000);
-			if (error) throw error;
-			if (data.length) copia(data);
+			for (let i = 0; i < 10; i++) {
+				const r = ultima.get();
+				const des = r ? r.created_at : new Date(Date.now() - RETENCIO_HORES * 60 * 60 * 1000).toISOString();
+				const { data, error } = await supabase
+					.from("weather").select("*").gt("created_at", des)
+					.order("created_at", { ascending: true }).limit(1000);
+				if (error) throw error;
+				if (data.length) copia(data);
+				if (data.length < 1000) break;
+			}
 		} catch (err) {
 			fastify.log.warn({ err: err.message }, "sincronització amb Supabase");
 		}
