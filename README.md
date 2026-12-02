@@ -347,8 +347,6 @@ METEO_API_TOKEN=       # igual que INGEST_TOKEN
 # METEO_API_URL=https://meteo-api.cnsld.cc/api/lectures   (per defecte)
 ```
 
-Mentre `SUPABASE_URL` i `SUPABASE_ANON_KEY` siguin al `.env` del servidor, l'API copia cada minut a SQLite les lectures noves de Supabase. Només serveix per al canvi: quan el collector ja envia a l'API, es treuen.
-
 ## 📊 Base de dades (SQLite)
 
 Al VPS, `/var/lib/meteo-api/meteo.db`, taula `lectures`: `id`, `created_at` (UTC, ISO) i `dades` (JSON amb els camps). Només hi ha les últimes 48 hores; l'historial llarg és a Home Assistant i InfluxDB, a casa.

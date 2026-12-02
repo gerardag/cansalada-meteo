@@ -118,38 +118,4 @@ function neteja() {
 neteja();
 setInterval(neteja, 60 * 60 * 1000).unref();
 
-// Transició des de Supabase: mentre SUPABASE_URL sigui al .env, cada minut es
-// copien a SQLite les lectures noves de Supabase. Quan el collector ja envia
-// aquí directament, es treu SUPABASE_URL del .env i això deixa de fer res.
-if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY) {
-	const { createClient } = require("@supabase/supabase-js");
-	const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
-	const copia = db.transaction((files) => {
-		for (const f of files) {
-			const { id, created_at, ...dades } = f;
-			for (const k of Object.keys(dades)) if (dades[k] == null) delete dades[k];
-			insereix.run(id, new Date(created_at).toISOString(), JSON.stringify(dades));
-		}
-	});
-	// Supabase torna com a màxim 1000 files per consulta: es repeteix fins que no en queden.
-	async function sincronitza() {
-		try {
-			for (let i = 0; i < 10; i++) {
-				const r = ultima.get();
-				const des = r ? r.created_at : new Date(Date.now() - RETENCIO_HORES * 60 * 60 * 1000).toISOString();
-				const { data, error } = await supabase
-					.from("weather").select("*").gt("created_at", des)
-					.order("created_at", { ascending: true }).limit(1000);
-				if (error) throw error;
-				if (data.length) copia(data);
-				if (data.length < 1000) break;
-			}
-		} catch (err) {
-			fastify.log.warn({ err: err.message }, "sincronització amb Supabase");
-		}
-	}
-	sincronitza();
-	setInterval(sincronitza, 60_000).unref();
-}
-
 fastify.listen({ port: Number(process.env.PORT) || 3000, host: "127.0.0.1" });
